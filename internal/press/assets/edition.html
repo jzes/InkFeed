@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>InkFeed</title>
+<style>
+@page { size: 120mm 160mm; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; color: #111; background: white; font-family: Georgia, "Times New Roman", serif; }
+.page { width: 120mm; height: 160mm; padding: 9mm 10mm; break-after: page; display: flex; flex-direction: column; }
+.page:last-child { break-after: auto; }
+.masthead { text-align: center; font-size: 32pt; margin: 0; border-bottom: 3px double #111; }
+.subtitle { text-align: center; font-size: 10pt; margin: 5px 0 14px; }
+.teaser { border-top: 1px solid #777; padding: 8px 0; }
+.teaser h2 { font-size: 15pt; line-height: 1.15; margin: 0 0 5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.summary { font-size: 9.5pt; line-height: 1.25; margin: 0 0 5px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.reference { font-size: 9pt; font-weight: bold; }
+.headline { font-size: 20pt; line-height: 1.15; margin: 0 0 8px; overflow-wrap: anywhere; }
+.source { font-size: 9pt; margin: 0 0 12px; overflow-wrap: anywhere; }
+.body { font-size: 12pt; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.space { flex: 1; min-height: 0; overflow: hidden; }
+footer { font-size: 8pt; padding-top: 5mm; text-align: center; }
+template { display: none; }
+</style>
+</head>
+<body>
+<section class="page" id="cover">
+  <header><h1 class="masthead">InkFeed</h1><p class="subtitle">Sua edição matinal de notícias</p></header>
+  <div class="space">
+  {{range $i, $article := .}}
+    <article class="teaser">
+      <h2>{{$article.Title}}</h2>
+      <p class="summary">{{$article.Summary}}</p>
+      <span class="reference">{{if not $article.PublishedAt.IsZero}}<time datetime="{{$article.PublishedAt.Format "2006-01-02"}}">{{$article.PublishedAt.Format "02/01/2006"}}</time> · {{end}}<span data-reference="{{$i}}"></span></span>
+    </article>
+  {{end}}
+  </div>
+  <footer>InkFeed · 1</footer>
+</section>
+{{range $i, $article := .}}
+<template class="article" data-index="{{$i}}">
+  <h1 class="headline">{{$article.Title}}</h1>
+  <p class="source">{{$article.Source}}{{if not $article.PublishedAt.IsZero}} · {{$article.PublishedAt.Format "02/01/2006"}}{{end}}</p>
+  <div class="body">{{$article.Content}}</div>
+</template>
+{{end}}
+</body>
+</html>
