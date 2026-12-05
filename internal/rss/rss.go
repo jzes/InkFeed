@@ -18,8 +18,6 @@ type Reader struct {
 	client *http.Client
 }
 
-var _ news.NewsReader = (*Reader)(nil)
-
 func NewReader() *Reader {
 	return &Reader{client: &http.Client{Timeout: feedDownloadTimeout}}
 }

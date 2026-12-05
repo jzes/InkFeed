@@ -57,6 +57,17 @@ O `paperboy` envia o PDF como anexo, com STARTTLS obrigatório (porta padrão 58
 
 Autorize o endereço de `SMTP_FROM` na lista de remetentes aprovados do Send to Kindle na Amazon. A Amazon pode solicitar confirmação do envio; a aceitação pelo servidor SMTP não garante a entrega ao dispositivo. Não coloque credenciais no repositório.
 
+## Organização do código
+
+- `cmd/inkfeed`: entrada (flags e ambiente), composição e encerramento das dependências e apresentação dos resultados.
+- `internal/editor`: coordenação do fluxo. `Produce` coleta notícias, diagrama e gera o PDF; `Publish` envia uma edição já produzida, sem refazer a coleta ou a impressão.
+- `internal/news`: modelo de notícia.
+- `internal/rss`: leitura de feeds RSS/Atom.
+- `internal/press`: diagramação e geração do PDF com Chromium.
+- `internal/paperboy`: envio do PDF por SMTP.
+
+O Editor recebe as dependências prontas e não conhece flags, terminal, Chromium ou configuração SMTP. Os contratos `Reader`, `Designer`, `Printer` e `Deliverer` pertencem a `internal/editor`, que os consome; as implementações os satisfazem implicitamente, sem importar o Editor. Falhas parciais de feeds ficam em `Edition.FeedErrors` e podem ser reunidas por `Edition.Err()`; falhas que impedem a produção também são retornadas por `Produce`. A CLI mantém o retorno de erro ao final, inclusive quando a edição parcial foi enviada.
+
 ## Testes
 
 ```bash
