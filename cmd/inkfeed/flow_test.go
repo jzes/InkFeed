@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,84 +11,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jzes/InkFeed/internal/editor"
 	"github.com/jzes/InkFeed/internal/news"
 	"github.com/jzes/InkFeed/internal/paperboy"
 	"github.com/jzes/InkFeed/internal/press"
 	"github.com/jzes/InkFeed/internal/rss"
 )
-
-type sourceReaderFunc func(context.Context, string, int) ([]news.News, error)
-
-func (read sourceReaderFunc) Read(ctx context.Context, sourceURL string, limit int) ([]news.News, error) {
-	return read(ctx, sourceURL, limit)
-}
-
-func TestCollectSources(t *testing.T) {
-	sourceFailure := errors.New("source unavailable")
-	for _, test := range []struct {
-		name    string
-		failing bool
-		calls   []string
-		limits  []int
-		titles  []string
-	}{
-		{"limit across feeds", false, []string{"first", "second"}, []int{3, 1}, []string{"first-0", "first-1", "second-0"}},
-		{"continue after failure", true, []string{"first", "second", "third"}, []int{3, 3, 1}, []string{"second-0", "second-1", "third-0"}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			var calls []string
-			var limits []int
-			var contexts []context.Context
-			reader := sourceReaderFunc(func(feedContext context.Context, sourceURL string, limit int) ([]news.News, error) {
-				calls = append(calls, sourceURL)
-				limits = append(limits, limit)
-				contexts = append(contexts, feedContext)
-				deadline, ok := feedContext.Deadline()
-				if !ok || time.Until(deadline) > feedReadTimeout || time.Until(deadline) <= 0 {
-					t.Fatal("feed context must have a live read timeout")
-				}
-				if test.failing && sourceURL == "first" {
-					return nil, sourceFailure
-				}
-				var articles []news.News
-				for index := range min(limit, 2) {
-					articles = append(articles, news.News{Title: fmt.Sprintf("%s-%d", sourceURL, index)})
-				}
-				return articles, nil
-			})
-			var selected []news.News
-			var err error
-			captureStdout(t, func() {
-				selected, err = collectSources(reader, []string{"first", "second", "third", "unused"}, 3)
-			})
-			if test.failing {
-				if !errors.Is(err, errIncompleteFeeds) || !errors.Is(err, sourceFailure) {
-					t.Fatalf("feed causes not preserved: %v", err)
-				}
-			} else if err != nil {
-				t.Fatal(err)
-			}
-			var titles []string
-			for _, article := range selected {
-				titles = append(titles, article.Title)
-			}
-			if !reflect.DeepEqual(calls, test.calls) || !reflect.DeepEqual(limits, test.limits) || !reflect.DeepEqual(titles, test.titles) {
-				t.Fatalf("got calls %v, limits %v, titles %v", calls, limits, titles)
-			}
-			for _, feedContext := range contexts {
-				if !errors.Is(feedContext.Err(), context.Canceled) {
-					t.Fatal("feed context was not released after reading")
-				}
-			}
-		})
-	}
-}
 
 func TestPrintArticlePreview(t *testing.T) {
 	for _, test := range []struct {
@@ -134,13 +66,13 @@ func TestRunEdition(t *testing.T) {
 	}{
 		{name: "local PDF", successFeed: true, wantPDF: true},
 		{name: "partial feeds still produce PDF", failedFeed: true, successFeed: true, wantPDF: true,
-			wantCauses: []error{errIncompleteFeeds, rss.ErrRead, rss.ErrHTTPStatus}},
+			wantCauses: []error{editor.ErrIncompleteFeeds, rss.ErrRead, rss.ErrHTTPStatus}},
 		{name: "all feeds fail", failedFeed: true,
-			wantCauses: []error{errIncompleteFeeds, rss.ErrHTTPStatus, press.ErrDesign, press.ErrNoArticles}},
+			wantCauses: []error{editor.ErrIncompleteFeeds, rss.ErrHTTPStatus, press.ErrDesign, press.ErrNoArticles}},
 		{name: "feed and file errors", failedFeed: true, successFeed: true, missingDir: true,
-			wantCauses: []error{errIncompleteFeeds, rss.ErrHTTPStatus, press.ErrPrint, os.ErrNotExist}},
+			wantCauses: []error{editor.ErrIncompleteFeeds, rss.ErrHTTPStatus, press.ErrPrint, os.ErrNotExist}},
 		{name: "feed and sending errors", failedFeed: true, successFeed: true, failedSend: true, wantPDF: true,
-			wantCauses: []error{errIncompleteFeeds, rss.ErrHTTPStatus, paperboy.ErrSend}},
+			wantCauses: []error{editor.ErrIncompleteFeeds, rss.ErrHTTPStatus, paperboy.ErrSend}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(serveTestFeed))
@@ -174,7 +106,7 @@ func TestRunEdition(t *testing.T) {
 			}
 			setCLIArgs(t, args)
 			var runError error
-			captureStdout(t, func() { runError = run() })
+			stdout := captureStdout(t, func() { runError = run() })
 			if len(test.wantCauses) == 0 && runError != nil {
 				t.Fatal(runError)
 			}
@@ -182,6 +114,12 @@ func TestRunEdition(t *testing.T) {
 				if !errors.Is(runError, cause) {
 					t.Fatalf("got %v, want cause %v", runError, cause)
 				}
+			}
+			if strings.Contains(stdout, "PDF gerado: "+output) != test.wantPDF {
+				t.Fatalf("incorrect production message: %q", stdout)
+			}
+			if strings.Contains(stdout, "Edição enviada") {
+				t.Fatal("CLI reported a delivery that did not succeed")
 			}
 			if test.missingDir {
 				var pathError *os.PathError
